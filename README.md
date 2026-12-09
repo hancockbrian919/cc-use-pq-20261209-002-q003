@@ -30,8 +30,18 @@
 
 试按也支持 `cancel` 取消和以 `~` 开头的重复按键事件。档案历史可直接下载各版本，试按界面可选择相同版本作为来源。
 
+## 跨档案迁移
+
+在「迁移档案」中选择一个**来源正式版本**与目标的编辑基线，可以逐项核对来源动作在目标配列上的处理：沿用原组合、换键，或结束使用。核对表会标出仍适用的动作、目标没有的物理键、目标已有相同绑定，以及会与目标绑定冲突的行。候选由目标档案的原有绑定加上核对结果形成；目标已有绑定会保留，只有明确勾选「替换目标已有绑定」时才改写冲突项。
+
+未核对的来源动作保持待确认，既不能试按也不能发布；发布时会再次核对来源版本与目标正式版是否仍是编辑看到的那一份。发布后的正式版本在历史、当前配置和导出中都保留来源档案、来源正式版本及每项换键/结束使用决定，可回查。
+
+来源档案后来发布新版本时，可以改为使用新版本重新核对；之前记录的决定只在仍对应同一动作且组合在目标仍可用时沿用，否则标为需要重新核对。目标档案被其他人发布后，之前核对过的冲突替换不能再覆盖对方的变动。
+
 ## HTTP 接口
 
 `GET /api/catalog` 返回配列、场景、动作及试按样本。`GET /api/profiles` 返回档案列表。`GET /api/profiles/<id>`、`GET /api/profiles/<id>/history` 和 `GET /api/profiles/<id>/export?version=<版本>` 分别读取档案、历史及导出。读取档案时也可通过 `version` 选择具体正式版本。
 
 同一路径下用 JSON 请求 `POST /preview`，带 `base` 和 `draft`。向 `POST /publish` 补充 `note` 提交正式版。向 `POST /trial` 发送 `scope` 和按时间排序的 `events`，可指定 `version` 试按旧版，也可在指定基线版本时附带 `draft`。事件类型包括 `key`、`scope`、`wait` 和 `cancel`。档案读取返回的 `snapshot` 使用与草稿相同的结构。
+
+迁移使用同一路径下的 `POST /migration`、`POST /migration-trial` 和 `POST /migration-publish`，带 `base`、`from: { id, version }` 与 `decisions`。每项决定包含来源绑定 `row`、`action`、`decision`（`keep`、`remap` 或 `retire`）；`remap` 另带 `sequence`，处理目标冲突时带 `conflict: "replace"`。`/migration` 只做核对并给出候选与问题，`/migration-trial` 用候选回放试按，`/migration-publish` 补充 `note` 发布，并把来源版本与决定写入该正式版本的 `migration` 字段。历史记录与导出同样可以回查这些信息。

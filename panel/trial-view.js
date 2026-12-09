@@ -39,7 +39,9 @@ function outcomeCells(entry, labels) {
 }
 
 function showReport(report, labels) {
-  const source = report.source === 'draft' ? '基于 v' + report.version + ' 的草稿' : '正式版 v' + report.version;
+  const source = report.source === 'draft' ? '基于 v' + report.version + ' 的草稿'
+    : report.source === 'migration' ? '迁移候选 · 目标 v' + report.version + ' · 来源 v' + report.sourceVersion
+      : '正式版 v' + report.version;
   const pending = report.pending;
   return node('section', { 'aria-label': '试按结果' },
     heading(source, '结束场景 ' + labels.scope(report.finalScope) + ' · 时钟 ' + report.clock + ' ms'),
@@ -55,10 +57,14 @@ function showReport(report, labels) {
 export async function render(context) {
   const profiles = await context.api.history();
   if (!context.active()) return;
-  const choices = profiles.map(profile => ({ id: profile.number, label: '正式版 v' + profile.number }));
+  const choices = context.migrationTrial
+    ? [{ id: 'migration', label: '迁移候选 · 目标 v' + context.migrationTrial.base }]
+    : profiles.map(profile => ({ id: profile.number, label: '正式版 v' + profile.number }));
   if (context.draft) choices.unshift({ id: 'draft', label: '编辑草稿 · v' + context.draft.base });
-  const chosen = context.draftTrial ? 'draft' : context.trialVersion ?? context.profile.version.number;
+  const chosen = context.migrationTrial ? 'migration'
+    : context.draftTrial ? 'draft' : context.trialVersion ?? context.profile.version.number;
   const source = select('试按来源', choices, chosen);
+  if (context.migrationTrial) source.disabled = true;
   const scope = select('起始场景', context.catalog.scopes.filter(item => item.id !== 'all'), 'write');
   const sample = select('试按样例', context.catalog.trials, context.catalog.trials[0].id);
   const input = node('textarea', { 'aria-label': '试按序列', rows: 7, maxLength: 16000 });
@@ -83,13 +89,18 @@ export async function render(context) {
     launch.disabled = true;
     try {
       const body = { scope: scope.value, events: parseEvents(input.value) };
-      if (source.value === 'draft') {
-        body.version = context.draft.base;
-        body.draft = context.draft.snapshot;
+      let report;
+      if (context.migrationTrial) {
+        report = await context.api.migrationTrial({ ...context.migrationTrial, ...body });
       } else {
-        body.version = Number(source.value);
+        if (source.value === 'draft') {
+          body.version = context.draft.base;
+          body.draft = context.draft.snapshot;
+        } else {
+          body.version = Number(source.value);
+        }
+        report = await context.api.trial(body);
       }
-      const report = await context.api.trial(body);
       if (context.active() && revision === requestRevision) result.replaceChildren(showReport(report, context.labels));
     } catch (error) {
       if (context.active() && revision === requestRevision) reportError(result, error);

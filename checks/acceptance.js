@@ -6,7 +6,7 @@ import { buildRelease, openRelease } from '../release/bundles.js';
 import { Ledger } from '../workbench/ledger.js';
 import { Studio } from '../workbench/service.js';
 import { close, createWorkbench, listen } from '../workbench/http.js';
-import { inspectJourney, launchBrowser, verifyParity } from './browser.js';
+import { inspectJourney, launchBrowser, verifyParity, verifyMigration } from './browser.js';
 
 function get(origin, path) {
   return fetch(origin + path);
@@ -80,11 +80,14 @@ export async function verify() {
     const full = await inspectJourney(browser, origin, 'full');
     const split = await inspectJourney(browser, origin, 'split');
     verifyParity(full, split);
+    assert.ok(split.initial.jsBytes < 12 * 1024, '首次正式配置可阅读前的脚本传输量超过 12 KiB');
     const publication = await testPublication(origin, ledgerPath);
+    const migration = await verifyMigration(browser, origin);
     console.log(JSON.stringify({
       chromium: browser.version(),
       full: summarize(full),
       split: summarize(split),
+      migration,
       publication,
     }, null, 2));
   } finally {

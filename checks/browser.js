@@ -98,6 +98,9 @@ export function verifyParity(full, split) {
   assert.equal(full.initial.scripts.length, 1);
   assert.equal(split.initial.scripts.length, 1);
   assert.ok(split.initial.jsBytes > 0 && split.initial.jsBytes < full.initial.jsBytes * 0.66);
+  // Cold cache: the optional-delivery scripts before the first published
+  // configuration is readable must stay under 12 KiB.
+  assert.ok(split.initial.jsBytes < 12 * 1024, '按需版本首次加载脚本传输量超过 12 KiB');
   assert.deepEqual(newlyLoaded(full.initial, full.trial), []);
   assert.ok(newlyLoaded(split.initial, split.editor).some(path => path.includes('/editor-')));
   assert.ok(newlyLoaded(split.editor, split.trial).some(path => path.includes('/trial-view-')));
@@ -105,5 +108,67 @@ export function verifyParity(full, split) {
   for (const stage of [full.initial, full.editor, full.trial, split.initial, split.editor, split.trial]) {
     assert.ok(Number.isFinite(stage.mark) && stage.mark > 0);
     assert.ok(stage.layout.height > 0);
+  }
+}
+
+export async function verifyMigration(browser, origin) {
+  const context = await browser.newContext({ viewport: { width: 1200, height: 900 } });
+  try {
+    const page = await context.newPage();
+    const faults = [];
+    page.on('pageerror', error => faults.push(error.message));
+    await page.goto(origin + '/');
+    await page.waitForFunction(() => document.querySelector('#view')?.dataset.view === 'overview');
+    await page.getByRole('button', { name: '便携演示' }).click();
+    await page.waitForFunction(() => document.querySelector('#view')?.dataset.view === 'overview' &&
+      document.querySelector('#profile-subtitle')?.textContent.includes('便携'));
+    await page.getByRole('button', { name: '迁移档案' }).click();
+    await page.waitForFunction(() => document.querySelector('#view')?.dataset.view === 'migration');
+    await page.getByLabel('迁移来源').selectOption('studio:1');
+    await page.getByRole('button', { name: '核对迁移' }).click();
+    await page.waitForFunction(() => document.querySelector('#migration-result table'));
+    const remaps = {
+      notes: 'Control+Alt+KeyK', heading: 'Control+Alt+KeyK KeyT',
+      layout: 'Control+Alt+KeyL', grid: 'Control+Alt+KeyL KeyG', speaker: 'Shift+F1',
+    };
+    for (const row of ['open', 'save', 'notes', 'heading', 'layout', 'grid', 'alignment',
+      'next', 'previous', 'speaker', 'stop']) {
+      const control = page.getByLabel('处理 ' + row, { exact: true });
+      if (row === 'open' || row === 'alignment') {
+        await control.selectOption('retire');
+      } else if (remaps[row]) {
+        await control.selectOption('remap');
+        await page.getByLabel('换键序列 ' + row).fill(remaps[row]);
+      } else {
+        await control.selectOption('keep');
+      }
+    }
+    await page.getByRole('button', { name: '核对迁移' }).click();
+    await page.waitForFunction(() =>
+      document.querySelector('#migration-result')?.innerText.includes('全部来源动作已核对'));
+    const summary = await page.locator('#migration-result').innerText();
+    await page.getByRole('button', { name: '试按候选' }).click();
+    await page.waitForFunction(() => document.querySelector('#view')?.dataset.view === 'trial');
+    await page.getByRole('textbox', { name: '试按序列' }).fill('0 Control+Alt+KeyK\n120 KeyT');
+    await page.getByRole('button', { name: '回放试按' }).click();
+    await page.locator('#trial-result').getByText('插入标题').waitFor();
+    const trial = await page.locator('#trial-result').innerText();
+    await page.getByRole('button', { name: '迁移档案' }).click();
+    await page.waitForFunction(() => document.querySelector('#view')?.dataset.view === 'migration');
+    await page.getByLabel('迁移来源').selectOption('studio:1');
+    await page.getByRole('button', { name: '核对迁移' }).click();
+    await page.waitForFunction(() =>
+      document.querySelector('#migration-result')?.innerText.includes('全部来源动作已核对'));
+    await page.getByPlaceholder('说明本次迁移的用途').fill('迁移桌面排版操作');
+    await page.getByRole('button', { name: '发布迁移版本' }).click();
+    await page.waitForFunction(() => document.querySelector('#view')?.dataset.view === 'overview');
+    await page.waitForFunction(() => document.querySelector('#profile-subtitle')?.textContent.includes('v2'));
+    const overview = await page.locator('#view').innerText();
+    assert.match(overview, /本次迁移记录/);
+    assert.match(overview, /文稿工作室 v1/);
+    assert.deepEqual(faults, []);
+    return { summary: summary.split('\n').slice(0, 1).join(''), trial: trial.includes('插入标题'), overview };
+  } finally {
+    await context.close();
   }
 }

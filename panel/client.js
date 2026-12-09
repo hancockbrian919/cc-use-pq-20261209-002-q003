@@ -29,9 +29,14 @@ export function clientFor(id, signal) {
     preview: body => request(base + '/preview', body, signal),
     publish: body => request(base + '/publish', body, signal),
     trial: body => request(base + '/trial', body, signal),
+    migration: body => request(base + '/migration', body, signal),
+    migrationTrial: body => request(base + '/migration-trial', body, signal),
+    migrationPublish: body => request(base + '/migration-publish', body, signal),
     exportUrl: version => base + '/export?version=' + encodeURIComponent(version),
   };
 }
 
 export const getCatalog = signal => request('/api/catalog', undefined, signal);
 export const getProfiles = signal => request('/api/profiles', undefined, signal);
+export const getHistory = (id, signal) =>
+  request('/api/profiles/' + encodeURIComponent(id) + '/history', undefined, signal);

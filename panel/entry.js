@@ -6,6 +6,7 @@ const views = {
   overview: async () => ({ render: renderOverview }),
   editor: () => import('./editor.js'),
   trial: () => import('./trial-view.js'),
+  migration: () => import('./migration-view.js'),
 };
 
 const sidebar = document.querySelector('#profiles');
@@ -21,6 +22,9 @@ let currentId;
 let currentView = 'overview';
 let trialVersion;
 let trialDraft = false;
+let migrationBaseline;
+let migrationTrialBody;
+let migrationDraft;
 
 function labelFor(list, id) {
   return list.find(value => value.id === id)?.label ?? id;
@@ -32,6 +36,9 @@ function renderSidebar(profiles) {
       currentId = profile.id;
       trialVersion = undefined;
       trialDraft = false;
+      migrationTrialBody = undefined;
+      migrationDraft = undefined;
+      migrationBaseline = undefined;
       show('overview');
     }, 'profile-choice');
     choose.setAttribute('aria-current', String(profile.id === currentId));
@@ -43,6 +50,16 @@ function renderSidebar(profiles) {
 function openTrial(version, draft = false) {
   trialVersion = version;
   trialDraft = draft;
+  return show('trial');
+}
+
+function openMigration(version) {
+  migrationBaseline = version;
+  return show('migration');
+}
+
+function openMigrationTrial(body) {
+  migrationTrialBody = body;
   return show('trial');
 }
 
@@ -78,6 +95,10 @@ async function show(view) {
       draft: drafts.get(id),
       draftTrial: trialDraft,
       trialVersion,
+      migrationBaseline,
+      migrationTrial: migrationTrialBody,
+      migrationDraft,
+      signal,
       labels: {
         action: action => labelFor(catalog.actions, action),
         scope: scope => labelFor(catalog.scopes, scope),
@@ -86,6 +107,10 @@ async function show(view) {
       saveDraft: draft => drafts.set(id, draft),
       forgetDraft: () => drafts.delete(id),
       openTrial,
+      openMigration,
+      openMigrationTrial,
+      rememberMigrationBaseline: version => { migrationBaseline = version; },
+      rememberMigrationDraft: draft => { migrationDraft = draft; },
       published: () => show('overview'),
     };
     await module.render(viewContext);
@@ -105,6 +130,7 @@ navigation.addEventListener('click', event => {
   if (view && currentId && view !== currentView) {
     trialVersion = undefined;
     trialDraft = false;
+    if (view !== 'migration') migrationTrialBody = undefined;
     show(view);
   }
 });

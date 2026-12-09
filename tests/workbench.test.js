@@ -172,3 +172,93 @@ test('试按输入错误与草稿规则错误通过公开状态区分', async t 
   assert.throws(() => studio.trial('studio', { version: 1, scope: 'write', events: [{ type: 'wait', time: -1 }] }),
     error => error.code === 'event-time' && error.status === 422);
 });
+
+const sourceStamp = studio => { const { version } = studio.read('studio', 1); return { id: 'studio', version: 1, published: version.timestamp }; };
+
+function migrationDecisions(stamp, base = 1, change = {}) {
+  const rows = [
+    ['open', 'open-draft', 'retire'],
+    ['save', 'save-draft', 'keep'],
+    ['notes', 'find-note', 'remap', ['Control+Alt+KeyK']],
+    ['heading', 'insert-title', 'remap', ['Control+Alt+KeyK', 'KeyT']],
+    ['layout', 'page-preview', 'remap', ['Control+Alt+KeyL']],
+    ['grid', 'toggle-grid', 'remap', ['Control+Alt+KeyL', 'KeyG']],
+    ['alignment', 'align-items', 'retire'],
+    ['next', 'next-slide', 'keep'],
+    ['previous', 'previous-slide', 'keep'],
+    ['speaker', 'toggle-notes', 'remap', ['Shift+F1']],
+    ['stop', 'end-preview', 'keep'],
+  ];
+  return rows.map(([row, action, decision, sequence]) => ({
+    row, action, decision, base, source: stamp,
+    ...(sequence ? { sequence } : {}),
+    ...(change[row] ?? {}),
+  }));
+}
+
+test('迁移发布记录来源正式版本与每项换键决定，可回查且可试按候选', async t => {
+  const { studio, path } = await session(t);
+  const stamp = sourceStamp(studio);
+  const request = { base: 1, from: { id: 'studio', version: 1 }, decisions: migrationDecisions(stamp) };
+  const plan = studio.migration('portable', request);
+  assert.equal(plan.complete, true);
+  assert.deepEqual(plan.counts, {
+    source: 11, applicable: 8, reused: 4, needDecision: 3, pending: 0, kept: 4, remapped: 5, retired: 2,
+  });
+  assert.deepEqual(plan.source, { id: 'studio', label: '文稿工作室', version: 1, published: stamp.published });
+  const trial = studio.migrationTrial('portable', {
+    ...request,
+    scope: 'write',
+    events: [{ time: 0, type: 'key', stroke: 'Control+Alt+KeyK' }, { time: 100, type: 'key', stroke: 'KeyT' }],
+  });
+  assert.equal(trial.source, 'migration');
+  assert.equal(trial.sourceVersion, 1);
+  assert.equal(trial.outcomes[0].action, 'insert-title');
+  const published = await studio.migrationPublish('portable', { ...request, note: '把排版习惯带到便携配列' });
+  assert.equal(published.version.number, 2);
+  assert.deepEqual(published.migration.source, plan.source);
+  assert.equal(published.migration.decisions.length, 11);
+
+  const history = studio.history('portable');
+  assert.deepEqual(history[0].migration.source, plan.source);
+  assert.deepEqual(history[0].migration.decisions.find(item => item.row === 'grid'), {
+    row: 'grid', action: 'toggle-grid', scope: 'layout', decision: 'remap', targetId: 'grid',
+    sourceSequence: ['Control+KeyK', 'KeyG'],
+    sequence: ['Control+Alt+KeyL', 'KeyG'], replaced: [],
+  });
+  const exported = studio.export('portable', 2);
+  assert.deepEqual(exported.migration.source, plan.source);
+  assert.deepEqual(exported.migration.decisions.map(item => item.row), published.migration.decisions.map(item => item.row));
+  const restarted = new Studio(await Ledger.open(path));
+  assert.deepEqual(restarted.history('portable')[0].migration.decisions, history[0].migration.decisions);
+});
+
+test('迁移发布不能静默丢弃未核对的来源动作，也不能覆盖未处理的目标冲突', async t => {
+  const { studio } = await session(t);
+  const stamp = sourceStamp(studio);
+  const all = migrationDecisions(stamp);
+  const request = { base: 1, from: { id: 'studio', version: 1 }, decisions: all.slice(0, 10) };
+  await assert.rejects(studio.migrationPublish('portable', { ...request, note: '部分迁移' }), error =>
+    error.code === 'migration-pending' && error.details.some(item => item.rows.includes('stop')));
+  const withoutReplace = all.map(item => item.row === 'open' ? { ...item, decision: 'keep' } : item);
+  await assert.rejects(studio.migrationPublish('portable', {
+    base: 1, from: { id: 'studio', version: 1 }, decisions: withoutReplace, note: '覆盖冲突',
+  }), error => error.code === 'migration-blocking' &&
+    error.details.some(item => item.code === 'migration-conflict'));
+  assert.equal(studio.history('portable').length, 1);
+  assert.equal(studio.home()[1].head, 1);
+});
+
+test('迁移从旧基线的草稿不能落到新的正式版本上，旧版仍可回查', async t => {
+  const { studio } = await session(t);
+  const stamp = sourceStamp(studio);
+  const all = migrationDecisions(stamp);
+  const older = { base: 1, from: { id: 'studio', version: 1 }, decisions: all };
+  const other = draftOf(studio, 'portable');
+  other.draft.gap = 780;
+  await studio.publish('portable', other);
+  await assert.rejects(studio.migrationPublish('portable', { ...older, note: '旧基线迁移' }), error =>
+    error.code === 'head-moved' && error.details.head === 2);
+  assert.equal(studio.history('portable').length, 2);
+  assert.deepEqual(studio.export('portable', 1).migration, undefined);
+});

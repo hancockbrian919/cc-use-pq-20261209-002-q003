@@ -26,6 +26,7 @@ export function documentFor(mode) {
       <button type="button" data-view="overview">正式配置</button>
       <button type="button" data-view="editor">编辑绑定</button>
       <button type="button" data-view="trial">试按回放</button>
+      <button type="button" data-view="migration">迁移档案</button>
     </nav>
     <p id="status" role="status" aria-live="polite"></p>
     <div id="view"></div>

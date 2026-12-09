@@ -130,3 +130,60 @@ test('构建清单与磁盘不一致时拒绝提供损坏资源', async t => {
   await writeFile(join(releasePath, 'split', trial.file), 'export {};');
   await assert.rejects(openRelease(releasePath), /发布资源无法通过清单校验/);
 });
+
+test('HTTP 迁移接口提供候选核对、候选试按与发布，并在历史中保留来源版本', async t => {
+  const { origin } = await start(t);
+  const path = '/api/profiles/portable';
+  const source = await fetch(origin + '/api/profiles/studio?version=1').then(response => response.json());
+  const stamp = { id: 'studio', version: 1, published: source.version.timestamp };
+  const rows = [
+    ['open', 'open-draft', 'retire'],
+    ['save', 'save-draft', 'keep'],
+    ['notes', 'find-note', 'remap', ['Control+Alt+KeyK']],
+    ['heading', 'insert-title', 'remap', ['Control+Alt+KeyK', 'KeyT']],
+    ['layout', 'page-preview', 'remap', ['Control+Alt+KeyL']],
+    ['grid', 'toggle-grid', 'remap', ['Control+Alt+KeyL', 'KeyG']],
+    ['alignment', 'align-items', 'retire'],
+    ['next', 'next-slide', 'keep'],
+    ['previous', 'previous-slide', 'keep'],
+    ['speaker', 'toggle-notes', 'remap', ['Shift+F1']],
+    ['stop', 'end-preview', 'keep'],
+  ];
+  const decisions = rows.map(([row, action, decision, sequence]) => ({
+    row, action, decision, base: 1, source: stamp,
+    ...(sequence ? { sequence } : {}),
+  }));
+  const request = { base: 1, from: { id: 'studio', version: 1 }, decisions };
+  const plan = await requestJson(origin, path + '/migration', request).then(response => response.json());
+  assert.equal(plan.complete, true);
+  assert.equal(plan.base, 1);
+  const missing = await requestJson(origin, path + '/migration-publish', {
+    base: 1, from: { id: 'studio', version: 1 }, decisions: decisions.slice(0, 3), note: '部分迁移',
+  });
+  assert.equal(missing.status, 422);
+  assert.equal((await missing.json()).code, 'migration-pending');
+  const trial = await requestJson(origin, path + '/migration-trial', {
+    base: 1,
+    from: { id: 'studio', version: 1 },
+    decisions,
+    scope: 'layout',
+    events: [{ time: 0, type: 'key', stroke: 'Control+Alt+KeyL' }, { time: 100, type: 'key', stroke: 'KeyG' }],
+  });
+  assert.equal(trial.status, 200);
+  const report = await trial.json();
+  assert.equal(report.source, 'migration');
+  assert.equal(report.outcomes[0].action, 'toggle-grid');
+  const published = await requestJson(origin, path + '/migration-publish',
+    { ...request, note: '迁移桌面排版操作' });
+  assert.equal(published.status, 201);
+  const result = await published.json();
+  assert.equal(result.version.number, 2);
+  assert.equal(result.migration.source.id, 'studio');
+  const history = await fetch(origin + path + '/history').then(response => response.json());
+  assert.deepEqual(history[0].migration.source, plan.source);
+  const exported = await fetch(origin + path + '/export?version=2').then(response => response.json());
+  assert.deepEqual(exported.migration.decisions.map(item => item.decision),
+    ['retire', 'keep', 'remap', 'remap', 'remap', 'remap', 'retire', 'keep', 'keep', 'remap', 'keep']);
+  const unknown = await requestJson(origin, path + '/migration', { base: 1, from: { id: 'studio', version: 9 } });
+  assert.equal(unknown.status, 404);
+});

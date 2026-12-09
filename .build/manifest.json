@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "bundles": {
+    "full": [
+      {
+        "file": "entry.js",
+        "module": "entry.js",
+        "kind": "entry",
+        "bytes": 35783,
+        "sha256": "2ae46d24ec38bfb40cd6a2660e8d203acf5f1a0a7b14935da0aed32838f22b51"
+      }
+    ],
+    "split": [
+      {
+        "file": "editor-ba82e3a2.js",
+        "module": "editor.js",
+        "kind": "feature",
+        "bytes": 6911,
+        "sha256": "9594b5ef664f254fe626f3ff176731b5110c7568b4aee4748102be7cd9b36b81"
+      },
+      {
+        "file": "entry.js",
+        "module": "entry.js",
+        "kind": "entry",
+        "bytes": 11123,
+        "sha256": "92570b1d9376e6a5d7d9c363f8b7de314d958d94c7a1190611ea849d6e98d16f"
+      },
+      {
+        "file": "migration-view-7bf40caa.js",
+        "module": "migration-view.js",
+        "kind": "feature",
+        "bytes": 12624,
+        "sha256": "b12f82c8ce191b0cf6260420f99da1cb968e4830da067c0b9b777f5f4bd1f57e"
+      },
+      {
+        "file": "trial-view-bcadf726.js",
+        "module": "trial-view.js",
+        "kind": "feature",
+        "bytes": 5425,
+        "sha256": "8f65fc39a1cf47baabe06b60369814a5f0fa5f4607643287a6db7e8b37b2fcd7"
+      }
+    ]
+  }
+}
